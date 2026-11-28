@@ -431,3 +431,18 @@
 .canvas.line-mode .text-wrap {
   pointer-events: none;
 }
+
+.canvas.shape-mode {
+  cursor: crosshair;
+  user-select: none;
+}
+
+/*mouse down is mapped to outside existing text box*/
+.canvas.shape-mode .text-wrap {
+  pointer-events: none;
+}
+
+.shape-preview {
+  position: absolute;
+  opacity: 0.4;
+}

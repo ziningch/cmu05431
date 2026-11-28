@@ -101,11 +101,23 @@ function linePath(type, a, b) {
   if (type === "elbow") {
     return horizontal 
     ? `M${a.x},${a.y} L${midX},${a.y} L${midX},${b.y} L${b.x},${b.y}` 
-    : `M${a.x},${a.y} L${a.x},${midY} L${b.x},${midY} L${b.x},${b.y}`;;
+    : `M${a.x},${a.y} L${a.x},${midY} L${b.x},${midY} L${b.x},${b.y}`;
   }
 
   //draw a straight line
   return `M${a.x},${a.y} L${b.x},${b.y}`;
+}
+
+//how close cursor must be to a connection handle to snap to it
+const SNAP_RADIUS = 24;
+//how close we need to snap to horizontal/vertical
+const SNAP_ANGLE = 8;
+//how far away do we still count as hovering
+const HOVER_MARGIN = 14;
+
+//position and rendered size of box
+function boxRect(box) {
+  const el = document.getElementById(`box-${box.id}`);
 }
 
 export default function App() {
@@ -148,6 +160,10 @@ export default function App() {
 
   //keep track of cursor position based on top left of the canvas for line preview
   const [canvasPos, setCanvasPos] = useState(null);
+
+  //keep track of the shape being dragged
+  const [shapeDraft, setShapeDraft] = useState(null);
+  const shapeDraftRef = useRef(null);
 
   //text can be small, medium, or large, this is the literal for representing each pixel size
   const sizeOptions = [
@@ -199,7 +215,7 @@ export default function App() {
   linesRef.current = lines;
 
   //keeping an undo stack
-  function saveHistory(snapshot = {boxes: boxesRef.current, lines: linesRef.current.current}) {
+  function saveHistory(snapshot = {boxes: boxesRef.current, lines: linesRef.current}) {
     pastRef.current.push(snapshot);
 
     //can't remember more than 100 changes
@@ -241,6 +257,22 @@ export default function App() {
   useEffect(() => {
 
     function handleMouseMove(event) {
+      //dragging out a new flowchart shape
+      const draftInfo = shapeDraftRef?.current;
+      if (draftInfo) {
+        const cx = event.clientX - draftInfo.left;
+        const cy = event.clientY - draftInfo.top;
+        const rect = {
+          x: Math.min(draftInfo.startX, cx),
+          y: Math.min(draftInfo.startY, cy),
+          width: Math.abs(cx - draftInfo.startX),
+          height: Math.abs(cy - draftInfo.startY)
+        };
+        draftInfo.rect = rect;
+        setShapeDraft(rect);
+        return;
+      }
+
       const drag = dragReference.current;
       if (!drag) return;
 
@@ -277,6 +309,36 @@ export default function App() {
     }
     
     function handleMouseUp() {
+      //finish dragging out a flowchart shape
+      const draftInfo = shapeDraftRef.current;
+      if (draftInfo) {
+        shapeDraftRef.current = null;
+        setShapeDraft(null);
+
+        const r = draftInfo.rect;
+
+        //plain click uses default size, otherwise use dragged size
+        const dragged = r.width > 5 || r.height > 5;
+        const defaults = shapeDefaults[draftInfo.shape];
+        const placed = dragged 
+        ? {x: r.x, y: r.y, width: Math.max(shapeMinWidth, r.width), height: Math.max(shapeMinHeight, r.height)}
+        : {x: draftInfo.startX, y: draftInfo.startY, width: defaults.w, height: defaults.h};
+        const id = Date.now();
+
+        saveHistory();
+        setBoxes((prev) => [
+          ...prev.filter((box) => box.type !== "text" || box.text.trim() !== ""),
+          {id, type: "shape", shape: draftInfo.shape, ...placed, text: "", bold: false, fontSize: 18}
+        ]);
+        setSelectedID(id);
+        setActiveTool("mouse-icon");
+
+        //ignore accidental double clicking
+        justDraggedRef.current = true;
+        setTimeout(() => {justDraggedRef.current = false;}, 0);
+        return;
+      }
+
       const drag = dragReference.current;
       if (!drag) return;
 
@@ -306,10 +368,17 @@ export default function App() {
   //escape cancels line placement, delete/backspace deletes selected line
   useEffect(() => {
     function handleKeyDown(event) {
-      if (event.key === "Escape") setLineStart(null);
+      if (event.key === "Escape") {
+        setLineStart(null);
+        shapeDraftRef.current = null;
+        setShapeDraft(null);
+      }
 
       //don't delete while typing
-      const typing = document.activeElement?.isContentEditable;
+      const active = document.activeElement;
+      const inTextBox = active?.isContentEditable;
+      const savedText = boxesRef.current.find((box) => `text-${box.id}` === active?.id)?.text ?? "";
+      const typing = inTextBox && active.innerText.trim() != savedText.trim();
 
       //command z for undo and command shift z for redo
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && ! typing) {
@@ -466,29 +535,6 @@ export default function App() {
       ]);
       setSelectedID(id);
       setActiveTool("mouse-icon");
-    } else if (activeTool === "flowchart-shape" && shapeType) {
-      const rect = event.currentTarget.getBoundingClientRect();
-      const id = Date.now();
-      const size = shapeDefaults[shapeType];
-
-      saveHistory();
-
-      setBoxes((prev) => [
-        ...prev.filter(keep), {
-          id,
-          type: "shape",
-          shape: shapeType,
-          x: event.clientX-rect.left,
-          y: event.clientY-rect.top,
-          width: size.w,
-          height: size.h,
-          text: "",
-          bold: false,
-          fontSize: 18
-        }
-      ]);
-      setSelectedID(id);
-      setActiveTool("mouse-icon");
     } else if (activeTool === "connector-icon" && lineType) {
       const rect = event.currentTarget.getBoundingClientRect();
       const point = {x: event.clientX - rect.left, y: event.clientY - rect.top};
@@ -518,7 +564,22 @@ export default function App() {
   return (
     <div>
       {/*Drawing the canvas for the textbox and stickies*/}
-      <div className = {`canvas ${activeTool === "tool-text" ? "text-mode" : ""} ${activeTool === "connector-icon" ? "line-mode" : ""}`}
+      <div className = {`canvas ${activeTool === "tool-text" ? "text-mode" : ""} 
+      ${activeTool === "connector-icon" ? "line-mode" : ""} 
+      ${activeTool === "flowchart-shape" && shapeType ? "shape-mode" : ""}`}
+      //handles placing a fowchart shapes after dragging
+      onMouseDown={(event) => {
+        if (event.button !== 0) return;
+        if (activeTool !== "flowchart-shape" || !shapeType || shapeMenuOpen) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const startX = event.clientX - rect.left;
+        const startY = event.clientY - rect.top;
+        shapeDraftRef.current = {
+          shape: shapeType, startX, startY, left: rect.left, top: rect.top,
+          rect: {x: startX, y: startY, width: 0, height: 0}
+        };
+        setShapeDraft({x: startX, y: startY, width: 0, height: 0});
+      }}
       //keep mouse shape and keep track of its position
       onMouseMove={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
@@ -670,6 +731,16 @@ export default function App() {
           ))}
        </div>
        ))} 
+
+       {/*Draw the preview for dragged shape */}
+      {shapeDraft && (
+        <div
+          className = "shape-preview"
+          style = {{left: shapeDraft.x, top: shapeDraft.y, width: shapeDraft.width, height: shapeDraft.height}}
+        >
+          <ShapeSvg shape = {shapeType} className = "shape-graphic" />
+        </div>
+      )}
 
        {/*Draw the bold toggle */}
        {canFormat && (
@@ -885,7 +956,7 @@ export default function App() {
       )}
 
       {/*Draw picked flowchart shape under cursor */}
-      {activeTool === "flowchart-shape" && shapeType && cursurPos && !shapeMenuOpen && (
+      {activeTool === "flowchart-shape" && shapeType && cursurPos && !shapeMenuOpen && !shapeDraft && (
         <div
           className = "shape-cursor"
           style = {{left: cursurPos.x+2, top: cursurPos.y+22}}
