@@ -32,6 +32,16 @@ const shapeAttributes = {
   vectorEffect: "non-scaling-stroke"
 };
 
+//width and height of each flowchart shape
+const shapeDefaults = {
+  decision: {w: 170, h: 110},
+  process: {w: 160, h: 90},
+  terminator: {w: 160, h: 70},
+  io: {w: 170, h: 90},
+  document: {w: 160, h: 100},
+  database: {w: 120, h: 130}
+};
+
 //draw the shapes that fill the container box
 function ShapeSvg({shape, className}) {
   return (
@@ -99,16 +109,6 @@ function linePath(type, a, b) {
 }
 
 export default function App() {
-
-  //width and height of each flowchart shape
-  const shapeDefaults = {
-    decision: {w: 170, h: 110},
-    process: {w: 160, h: 90},
-    terminator: {w: 160, h: 70},
-    io: {w: 170, h: 90},
-    document: {w: 160, h: 100},
-    database: {w: 120, h: 130}
-  };
 
   //keep track of which tool is active
   const [activeTool, setActiveTool] = useState(null);
@@ -188,6 +188,55 @@ export default function App() {
   //ignores double clicking right after drag
   const justDraggedRef = useRef(false);
 
+  //keep track of undo and redo stack
+  const pastRef = useRef([]);
+  const futureRef = useRef([]);
+
+  //keep track of newest box and line
+  const boxesRef = useRef([]);
+  const linesRef = useRef([]);
+  boxesRef.current = boxes;
+  linesRef.current = lines;
+
+  //keeping an undo stack
+  function saveHistory(snapshot = {boxes: boxesRef.current, lines: linesRef.current.current}) {
+    pastRef.current.push(snapshot);
+
+    //can't remember more than 100 changes
+    if (pastRef.current.length > 100) pastRef.current.shift();
+
+    //new changes clears undo stack
+    futureRef.current = [];
+  }
+
+  //perform one undo
+  function undo() {
+    const previous = pastRef.current.pop();
+    if (!previous) return;
+    futureRef.current.push({boxes: boxesRef.current, lines: linesRef.current});
+    setBoxes(previous.boxes);
+    setLines(previous.lines);
+    setSelectedID(null);
+    setSelectedLineID(null);
+    setSizeMenuOpen(false);
+    setLineMenuOpen(false);
+    setLineStart(null);
+  }
+
+  //perform one redo
+  function redo() {
+    const next = futureRef.current.pop();
+    if (!next) return;
+    pastRef.current.push({boxes: boxesRef.current, lines: linesRef.current});
+    setBoxes(next.boxes);
+    setLines(next.lines);
+    setSelectedID(null);
+    setSelectedLineID(null);
+    setSizeMenuOpen(false);
+    setLineMenuOpen(false);
+    setLineStart(null);
+  }
+
   //listens for mouse dragging and releasing anywhere on canvas
   useEffect(() => {
 
@@ -231,8 +280,10 @@ export default function App() {
       const drag = dragReference.current;
       if (!drag) return;
 
-      //pressing the upper right corner without dragging will delete the textbox
-      if (drag.corner === "ne" && !drag.moved) {
+      const deleting = drag.corner === "ne" && !drag.moved;
+      if (drag.moved || deleting) saveHistory(drag.snapshot);
+
+      if (deleting) {
         setBoxes((prev) => prev.filter((box) => box.id !== drag.id));
         setSelectedID(null);
         setSizeMenuOpen(false);
@@ -259,7 +310,21 @@ export default function App() {
 
       //don't delete while typing
       const typing = document.activeElement?.isContentEditable;
+
+      //command z for undo and command shift z for redo
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && ! typing) {
+        event.preventDefault();
+        if (event.shiftKey) {
+          redo();
+        } else {
+          undo();
+        }
+        return;
+      }
+      
+      //delete selected line
       if ((event.key === "Backspace" || event.key === "Delete") && selectedLineID && !typing) {
+        saveHistory();
         setLines((prev)=>prev.filter((line)=>line.id!==selectedLineID));
         setSelectedLineID(null);
       }
@@ -311,22 +376,29 @@ export default function App() {
       startBox: {x: box.x, y: box.y, width: box.width, height: box.height},
       minW: minW,
       minH: minH,
+      snapshot: {boxes: boxesRef.current, lines: linesRef.current},
       moved: false
     };
   }
 
   //saves users text input in the correct textbox
   function updateText(id, text) {
+    //if text changed, add to undo stack
+    const current = boxesRef.current.find((box) => box.id === id);
+    if (!current || current.text === text) return;
+    saveHistory();
     setBoxes((prev) => prev.map((box) => (box.id === id ? {...box, text} : box)));
   }
 
   //change all text in a textbox to bold
   function toggleBold(id) {
+    saveHistory();
     setBoxes((prev) => prev.map((box) => (box.id === id ? {...box, bold: !box.bold} : box)));
   }
 
   //set size of given textbox and close popup
   function changeSize(id, fontSize) {
+    saveHistory();
     setBoxes((prev) => prev.map((box) => (box.id === id ? {...box,fontSize} : box)));
     setSizeMenuOpen(false);
   }
@@ -353,6 +425,8 @@ export default function App() {
       const rect = event.currentTarget.getBoundingClientRect();
       const id = Date.now();
 
+      saveHistory();
+
       //default is blank text
       setBoxes((prev) => [
         ...prev.filter(keep),
@@ -376,6 +450,8 @@ export default function App() {
       const rect = event.currentTarget.getBoundingClientRect();
       const id = Date.now();
 
+      saveHistory();
+
       setBoxes((prev) => [
         ...prev.filter(keep), {
           id,
@@ -394,6 +470,8 @@ export default function App() {
       const rect = event.currentTarget.getBoundingClientRect();
       const id = Date.now();
       const size = shapeDefaults[shapeType];
+
+      saveHistory();
 
       setBoxes((prev) => [
         ...prev.filter(keep), {
@@ -421,6 +499,7 @@ export default function App() {
       } else {
         //second click determines the end point
         const id = Date.now();
+        saveHistory();
         setLines((prev) => [
           ...prev,
           {id, type: lineType, x1: lineStart.x, y1: lineStart.y, x2: point.x, y2: point.y}
