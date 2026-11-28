@@ -326,3 +326,108 @@
 .text-wrap.shape-io { padding: 12px 24px; }
 .text-wrap.shape-document { padding: 12px 12px 24px; }
 .text-wrap.shape-database { padding: 28px 12px 12px; }
+
+.line-wrap {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+}
+
+.line-menu {
+  position: absolute;
+  bottom: calc(100% + 20px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  background-color: white;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+
+.line-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 44px;
+  background: none;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.line-option:hover,
+.line-option.active {
+  border-color: #333333;
+}
+
+.line-icon {
+  width: 40px;
+  height: 26px;
+  overflow: visible;
+}
+
+.line-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.line-path {
+  fill: none;
+  stroke: #333333;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.line-ghost {
+  fill: none;
+  stroke: #333333;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.4;
+}
+
+.line-dot-halo {
+  fill: lightskyblue;
+  opacity: 0.5;
+}
+
+.line-dot {
+  fill: white;
+  stroke: #333333;
+  stroke-width: 2;
+}
+
+.line-selected {
+  fill: none;
+  stroke: lightskyblue;
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.6;
+}
+
+.line-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  cursor: pointer;
+}
+
+.canvas.line-mode {
+  cursor: crosshair;
+}
+
+.canvas.line-mode .text-wrap {
+  pointer-events: none;
+}

@@ -15,6 +15,14 @@ const shapeOptions = [
   {key: "database", name: "Database"}
 ];
 
+//types of lines
+const lineOptions = [
+  {key: "line", name: "Straight line"},
+  {key: "arrow", name: "Straight arrow"},
+  {key: "curved", name: "Curved arrow"},
+  {key: "elbow", name: "Elbow arrow"}
+];
+
 //const border and fill for all shapes
 const shapeAttributes = {
   fill: "white",
@@ -64,6 +72,32 @@ function ShapeSvg({shape, className}) {
   );
 }
 
+//Draw the arrows according to type, from one endpoint to another
+function linePath(type, a, b) {
+  const midX = (a.x+b.x)/2;
+  const midY = (a.y+b.y)/2;
+
+  //line whose slope has lower absolute value slope is horizontal and otherwise is vertical
+  const horizontal = Math.abs(a.x-b.x) >= Math.abs(a.y-b.y);
+
+  //draw a smooth s for curved line
+  if (type === "curved") {
+    return horizontal 
+    ? `M${a.x},${a.y} C${midX},${a.y} ${midX},${b.y} ${b.x},${b.y}` 
+    : `M${a.x},${a.y} C${a.x},${midY} ${b.x},${midY} ${b.x},${b.y}`;
+  }
+
+  //draw a rectangular turn for the elbow line
+  if (type === "elbow") {
+    return horizontal 
+    ? `M${a.x},${a.y} L${midX},${a.y} L${midX},${b.y} L${b.x},${b.y}` 
+    : `M${a.x},${a.y} L${a.x},${midY} L${b.x},${midY} L${b.x},${b.y}`;;
+  }
+
+  //draw a straight line
+  return `M${a.x},${a.y} L${b.x},${b.y}`;
+}
+
 export default function App() {
 
   //width and height of each flowchart shape
@@ -100,8 +134,20 @@ export default function App() {
   const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
   const [shapeType, setShapeType] = useState(null);
 
+  //keep track of the lines placed, selected one, and the line menu
+  const [lines, setLines] = useState([]);
+  const [selectedLineID, setSelectedLineID] = useState(null);
+  const [lineMenuOpen, setLineMenuOpen] = useState(false);
+  const [lineType, setLineType] = useState(null);
+
+  //keep track of line startpoint
+  const [lineStart,setLineStart] = useState(null);
+
   //keep track of cursor position so a tiny square representing the sticky can fall under it
   const [cursurPos, setCursorPos] = useState(null);
+
+  //keep track of cursor position based on top left of the canvas for line preview
+  const [canvasPos, setCanvasPos] = useState(null);
 
   //text can be small, medium, or large, this is the literal for representing each pixel size
   const sizeOptions = [
@@ -206,6 +252,23 @@ export default function App() {
     };
   }, []);
 
+  //escape cancels line placement, delete/backspace deletes selected line
+  useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key === "Escape") setLineStart(null);
+
+      //don't delete while typing
+      const typing = document.activeElement?.isContentEditable;
+      if ((event.key === "Backspace" || event.key === "Delete") && selectedLineID && !typing) {
+        setLines((prev)=>prev.filter((line)=>line.id!==selectedLineID));
+        setSelectedLineID(null);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedLineID]);
+
   //focus textbox as soon as it appears on the canvas
   useEffect(() => {
     if (selectedID) document.getElementById(`text-${selectedID}`)?.focus();
@@ -215,6 +278,8 @@ export default function App() {
     setActiveTool(tool);
     setColorMenuOpen(false);
     setShapeMenuOpen(false);
+    setLineMenuOpen(false);
+    setLineStart(null);
   }
 
   //tracks the beginning of moving/resizing through drag
@@ -273,9 +338,10 @@ export default function App() {
     setSizeMenuOpen(false);
 
     //close popups
-    if (colorMenuOpen || shapeMenuOpen) {
+    if (colorMenuOpen || shapeMenuOpen || lineMenuOpen) {
       setColorMenuOpen(false);
       setShapeMenuOpen(false);
+      setLineMenuOpen(false);
       return;
     }
 
@@ -302,6 +368,7 @@ export default function App() {
           fontSize: 24
         },
       ]);
+
       setSelectedID(id);
       setActiveTool("mouse-icon");
     } else if (activeTool === "sticky-icon" && stickyColor) {
@@ -344,22 +411,124 @@ export default function App() {
       ]);
       setSelectedID(id);
       setActiveTool("mouse-icon");
+    } else if (activeTool === "connector-icon" && lineType) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const point = {x: event.clientX - rect.left, y: event.clientY - rect.top};
+
+      if (!lineStart) {
+        //first click determines the start point
+        setLineStart(point);
+      } else {
+        //second click determines the end point
+        const id = Date.now();
+        setLines((prev) => [
+          ...prev,
+          {id, type: lineType, x1: lineStart.x, y1: lineStart.y, x2: point.x, y2: point.y}
+        ]);
+        setLineStart(null);
+        setActiveTool("mouse-icon");
+      }
     } else {
       //if we are not using textbox tool just clear the empty textboxes
       setBoxes((prev)=>prev.filter(keep));
       setSelectedID(null);
+      setSelectedLineID(null);
     }
   }
 
   return (
     <div>
       {/*Drawing the canvas for the textbox and stickies*/}
-      <div className = {`canvas ${activeTool === "tool-text" ? "text-mode" : ""}`}
+      <div className = {`canvas ${activeTool === "tool-text" ? "text-mode" : ""} ${activeTool === "connector-icon" ? "line-mode" : ""}`}
       //keep mouse shape and keep track of its position
-      onMouseMove={(event) => setCursorPos({x: event.clientX, y: event.clientY})}
-      onMouseLeave={()=>setCursorPos(null)}
+      onMouseMove={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        setCursorPos({x: event.clientX, y: event.clientY});
+        setCanvasPos({x: event.clientX - rect.left, y: event.clientY - rect.top});
+      }}
+      onMouseLeave={()=> {
+        setCursorPos(null);
+        setCanvasPos(null);
+      }}
       onClick = {handleCanvasClicked}
       >
+        {/*The layer below boxes that contains the lines */}
+        <svg className = "line-layer">
+          <defs>
+            {/*arrowhead for finished lines */}
+            <marker
+              id = "arrowhead"
+              markerWidth= "12"
+              markerHeight= "12"
+              refX = "10"
+              refY = "6"
+              orient = "auto"
+              markerUnits = "userSpaceOnUse"
+            >
+              <path d = "M2 1 L 10 6 L2 11" fill = "none" stroke = "#333333" strokeWidth = "2" strokeLinecap = "round" strokeLinejoin= "round"/>
+            </marker>
+
+            {/*transparent arrowhead for preview lines */}
+            <marker
+              id = "arrowhead-ghost"
+              markerWidth= "12"
+              markerHeight= "12"
+              refX = "10"
+              refY = "6"
+              orient = "auto"
+              markerUnits = "userSpaceOnUse"
+            >
+              <path d = "M2 1 L 10 6 L2 11" fill = "none" stroke = "#333333" strokeWidth = "2" strokeLinecap = "round" strokeLinejoin= "round" opacity = "0.4" />
+            </marker>
+          </defs>
+
+          {/*the finished lines*/}
+        {lines.map((line) => {
+          const d = linePath(line.type, {x: line.x1, y: line.y1}, {x: line.x2, y: line.y2});
+          return (
+            <g key = {line.id}>
+              {/*blue glow behind the selected line*/}
+              {line.id === selectedLineID && <path d = {d} className = "line-selected" />}
+
+              <path
+                d = {d}
+                className = "line-path"
+                markerEnd = {line.type !== "line" ? "url(#arrowhead)" : undefined}
+              />
+
+              {/*wide invisible path that makes the line easy to click, only works with the mouse tool*/}
+              <path
+                d = {d}
+                className = "line-hit"
+                style = {{pointerEvents: mouseActive ? "stroke" : "none"}}
+                onClick = {(event) => {
+                  event.stopPropagation();
+                  setSelectedLineID(line.id);
+                  setSelectedID(null);
+                  setSizeMenuOpen(false);
+                }}
+              />
+            </g>
+          );
+        })}
+
+        {/*draw the start point and a preview line */}
+        {activeTool === "connector-icon" && lineType && lineStart && !lineMenuOpen && (
+          <>
+            {canvasPos && (
+              <path
+                d = {linePath(lineType, lineStart, canvasPos)}
+                className = "line-ghost"
+                markerEnd = {lineType !== "line" ? "url(#arrowhead-ghost)" : undefined}
+              />
+            )}
+            {/*soft halo plus a white circle with an outline for the starting point*/}
+            <circle cx = {lineStart.x} cy = {lineStart.y} r = "12" className = "line-dot-halo" />
+            <circle cx = {lineStart.x} cy = {lineStart.y} r = "6" className = "line-dot" />
+          </>
+        )}
+        </svg>
+
        {boxes.map((box) => (
         <div
           //gives unique id to the current object
@@ -385,6 +554,7 @@ export default function App() {
             event.stopPropagation();
             if (justDraggedRef.current) return;
             setSelectedID(box.id);
+            setSelectedLineID(null);
             setSizeMenuOpen(false);
           }}
         >
@@ -503,6 +673,8 @@ export default function App() {
               setActiveTool("flowchart-shape");
               setShapeMenuOpen(true);
               setColorMenuOpen(false);
+              setLineMenuOpen(false);
+              setLineStart(null);
             }}
           >
             <svg width = "44" height = "44" viewBox = "0 0 44 44">
@@ -554,6 +726,8 @@ export default function App() {
               setActiveTool("sticky-icon");
               setColorMenuOpen(true);
               setShapeMenuOpen(false);
+              setLineMenuOpen(false);
+              setLineStart(null);
             }}
           >
             <img className="sticky-icon" src={sticky} alt="sticky note tool" />
@@ -578,13 +752,48 @@ export default function App() {
           )}
         </div>
 
-        {/*drawing the connector tool*/}
-        <button
-          className ={`tool ${activeTool === "connector-icon" ? "active" : ""}`}
-          onClick={()=>chooseTool("connector-icon")}
-        >
-          <img className="connector-icon" src={connector} alt="connector tool" />
-        </button>
+        {/*drawing the connector tool, with its line popup centered above it*/}
+        <div className = "line-wrap">
+          <button
+            className ={`tool ${activeTool === "connector-icon" ? "active" : ""}`}
+            onClick={()=>{
+              setActiveTool("connector-icon");
+              setLineMenuOpen(true);
+              setColorMenuOpen(false);
+              setShapeMenuOpen(false);
+              setLineStart(null);
+            }}
+          >
+            <img className="connector-icon" src={connector} alt="connector tool" />
+          </button>
+
+          {/*Draw the popup menu for choosing a kind of line, it closes as soon as one is picked*/}
+          {lineMenuOpen && (
+            <div className = "line-menu">
+              {lineOptions.map((option) => (
+                <button
+                  key = {option.key}
+                  className = {`line-option ${lineType === option.key ? "active" : ""}`}
+                  title = {option.name}
+                  aria-label = {option.name}
+                  onClick = {() => {
+                    setLineType(option.key);
+                    setLineMenuOpen(false);
+                  }}
+                >
+                  {/*a small drawing of each kind of line*/}
+                  <svg className = "line-icon" viewBox = "0 0 40 26">
+                    <path
+                      d = {linePath(option.key, {x: 4, y: 21}, {x: 34, y: 5})}
+                      className = "line-path"
+                      markerEnd = {option.key !== "line" ? "url(#arrowhead)" : undefined}
+                    />
+                  </svg>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
       </div>
 
