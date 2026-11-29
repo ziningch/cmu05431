@@ -118,8 +118,29 @@ const HOVER_MARGIN = 14;
 //position and rendered size of box
 function boxRect(box) {
   const el = document.getElementById(`box-${box.id}`);
+  return {x: box.x, y: box.y, w: el ? el.offsetWidth : box.width, h: el ? el.offsetHeight : box.height};
 }
 
+//snapping handle for connector goes to middle of boxes' edges
+function anchorsOf(box) {
+  const r = boxRect(box);
+  return [
+    {x: r.x + r.w/2, y: r.y, boxID: box.id},
+    {x: r.x + r.w, y: r.y+r.h/2, boxID: box.id},
+    {x: r.x + r.w/2, y: r.y+r.h, boxID: box.id},
+    {x: r.x, y: r.y+r.h/2, boxID: box.id}
+  ];
+}
+
+//calculates closest connector handle
+function closestAnchor(point, anchors) {
+  let best = null;
+  for (const anchor of anchors) {
+    const dist = Math.hypot(anchor.x - point.x, anchor.y -point.y);
+    if (!best || dist < best.dist) best = {...anchor, dist};
+  }
+  return best;
+}
 export default function App() {
 
   //keep track of which tool is active
@@ -129,9 +150,6 @@ export default function App() {
   const [boxes, setBoxes] = useState([]);
   const [selectedID, setSelectedID] = useState(null);
   const selected = boxes.find((box) => box.id === selectedID);
-
-  //determine whether the current selected component is textbox
-  const selectedText = selected?.type === "text";
 
   const canFormat = selected?.type === "text" || selected?.type === "shape";
 
@@ -160,6 +178,9 @@ export default function App() {
 
   //keep track of cursor position based on top left of the canvas for line preview
   const [canvasPos, setCanvasPos] = useState(null);
+
+  //keep track of the position of the connector handle while hovering
+  const [hoverAnchor, setHoverAnchor] = useState(null);
 
   //keep track of the shape being dragged
   const [shapeDraft, setShapeDraft] = useState(null);
@@ -408,12 +429,67 @@ export default function App() {
     if (selectedID) document.getElementById(`text-${selectedID}`)?.focus();
   }, [selectedID]);
 
+  //change active tool
   function chooseTool(tool) {
     setActiveTool(tool);
     setColorMenuOpen(false);
     setShapeMenuOpen(false);
     setLineMenuOpen(false);
     setLineStart(null);
+  }
+
+  //find the connector handle to snap to starting from most recent box
+  function findHoverAnchor(point) {
+    for (let i = boxesRef.current.length - 1; i >= 0; i--) {
+      const box = boxesRef.current[i];
+      const r = boxRect(box);
+      const inside = point.x >= r.x - HOVER_MARGIN && point.x <= r.x + r.w + HOVER_MARGIN
+                  && point.y >= r.y - HOVER_MARGIN && point.y <= r.y + r.h + HOVER_MARGIN;
+      if (inside) return closestAnchor(point, anchorsOf(box));
+    }
+    return null;
+  }
+
+  //find closest connector
+  function nearestAnchor(point) {
+    let best = null;
+    for (const box of boxesRef.current) {
+      const found = closestAnchor(point, anchorsOf(box));
+      if (found && (!best || found.dist < best.dist)) best = found;
+    }
+    return best && best.dist <= SNAP_RADIUS ? best : null;
+  }
+
+  //connector snapping
+  function resolveLinePoint(raw, start) {
+    const anchor = nearestAnchor(raw);
+    if (anchor) return {x: anchor.x, y: anchor.y, anchor};
+
+    if (start) {
+      const dx = Math.abs(raw.x - start.x);
+      const dy = Math.abs(raw.y - start.y);
+      const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+      //horizontal snapping
+      if (angle <= SNAP_ANGLE) return {x: raw.x, y: start.y, anchor: null};
+      //vertical snapping
+      if (angle >= 90 - SNAP_ANGLE) return {x: start.x, y: raw.y, anchor: null};
+    }
+    return {x: raw.x, y: raw.y, anchor: null};
+  }
+
+  //clicking connector handle starts an elbow connector
+  function startFromAnchor(event, anchor) {
+    event.stopPropagation();
+    if (!(activeTool === "connector-icon" && lineType)) setLineType("elbow");
+    setActiveTool("connector-icon");
+    setLineStart({x: anchor.x, y: anchor.y});
+    setLineMenuOpen(false);
+    setColorMenuOpen(false);
+    setShapeMenuOpen(false);
+    setSizeMenuOpen(false);
+    setSelectedID(null);
+    setSelectedLineID(null);
+    setHoverAnchor(null);
   }
 
   //tracks the beginning of moving/resizing through drag
@@ -537,11 +613,14 @@ export default function App() {
       setActiveTool("mouse-icon");
     } else if (activeTool === "connector-icon" && lineType) {
       const rect = event.currentTarget.getBoundingClientRect();
-      const point = {x: event.clientX - rect.left, y: event.clientY - rect.top};
+      const raw = {x: event.clientX - rect.left, y: event.clientY - rect.top};
+
+      //redraw based on snapping
+      const point = resolveLinePoint(raw, lineStart);
 
       if (!lineStart) {
         //first click determines the start point
-        setLineStart(point);
+        setLineStart({x: point.x, y: point.y});
       } else {
         //second click determines the end point
         const id = Date.now();
@@ -560,6 +639,20 @@ export default function App() {
       setSelectedLineID(null);
     }
   }
+
+  //preview for where the line would end
+  const endPreview = activeTool  === "connector-icon" && lineStart && canvasPos
+      ? resolveLinePoint(canvasPos, lineStart)
+      : null;
+
+  //determine which connector handle to draw
+  let dot = null;
+  if (activeTool === "connector-icon" && lineStart) {
+    dot = endPreview?.anchor ?? null;
+  } else if (hoverAnchor && (mouseActive || activeTool === "connector-icon") 
+    && boxes.some((box) => box.id === hoverAnchor.boxID)) {
+      dot = hoverAnchor;
+    }
 
   return (
     <div>
@@ -583,12 +676,22 @@ export default function App() {
       //keep mouse shape and keep track of its position
       onMouseMove={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
+        const point = {x: event.clientX - rect.left, y: event.clientY - rect.top}
         setCursorPos({x: event.clientX, y: event.clientY});
-        setCanvasPos({x: event.clientX - rect.left, y: event.clientY - rect.top});
+        setCanvasPos(point);
+
+        //don't show connector handle while dragging
+        if (dragReference.current || !(mouseActive || activeTool === "connector-icon")) {
+          setHoverAnchor(null);
+        } else {
+          setHoverAnchor(findHoverAnchor(point));
+        }
       }}
+
       onMouseLeave={()=> {
         setCursorPos(null);
         setCanvasPos(null);
+        setHoverAnchor(null);
       }}
       onClick = {handleCanvasClicked}
       >
@@ -655,9 +758,9 @@ export default function App() {
         {/*draw the start point and a preview line */}
         {activeTool === "connector-icon" && lineType && lineStart && !lineMenuOpen && (
           <>
-            {canvasPos && (
+            {endPreview && (
               <path
-                d = {linePath(lineType, lineStart, canvasPos)}
+                d = {linePath(lineType, lineStart, endPreview)}
                 className = "line-ghost"
                 markerEnd = {lineType !== "line" ? "url(#arrowhead-ghost)" : undefined}
               />
@@ -673,6 +776,7 @@ export default function App() {
         <div
           //gives unique id to the current object
           key = {box.id}
+          id = {`box-${box.id}`}
           className = {`text-wrap ${box.type === "sticky" ? "sticky" : ""} ${box.type === "shape" ? `shape shape-${box.shape}` : ""} ${box.id === selectedID ? "selected" : ""} ${mouseActive ? "movable" : ""}`}
           style={{
             left: box.x,
@@ -739,6 +843,18 @@ export default function App() {
           style = {{left: shapeDraft.x, top: shapeDraft.y, width: shapeDraft.width, height: shapeDraft.height}}
         >
           <ShapeSvg shape = {shapeType} className = "shape-graphic" />
+        </div>
+      )}
+
+      {/*Draw the connector handle*/}
+      {dot && (
+        <div
+          className = {`connect-dot ${lineStart ? "snap" : ""}`}
+          style = {{left: dot.x-10, top: dot.y-10}}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event)=>startFromAnchor(event,dot)}
+        >
+          +
         </div>
       )}
 

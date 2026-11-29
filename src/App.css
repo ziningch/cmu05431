@@ -446,3 +446,30 @@
   position: absolute;
   opacity: 0.4;
 }
+
+.connect-dot {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid white;
+  border-radius: 50%;
+  background-color: lightskyblue;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+  color: white;
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  z-index: 5;
+}
+
+/*while placing an end point, clicks pass through to the canvas which snaps anyway*/
+.connect-dot.snap {
+  pointer-events: none;
+}
