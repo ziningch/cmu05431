@@ -1,5 +1,9 @@
 I am using React + Vite template
 
+To run this project, open a terminal in the correct directory (i.e. cd ~/Desktop/SSUI/final-project), then on the command line, type "npm install" to install dependencies, then start the local dev server by typing "npm run dev" in the terminal". Vite prints a local URL, with which the project is hosted.
+
+This project is dependent on useState, useEffect, and useRef, which takes care of re-rendering changed objects, handling side effects after an object is rendered, and holds persistent values that do not trigger re-render when they are changed.
+
 This project is intended to be a hierarchical graph generator tool, where users can drag components from the left toolbar to draw
 shapes, arrows, and text on the canvas
 
