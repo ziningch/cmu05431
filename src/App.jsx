@@ -141,6 +141,7 @@ function closestAnchor(point, anchors) {
   }
   return best;
 }
+
 export default function App() {
 
   //keep track of which tool is active
