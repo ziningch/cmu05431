@@ -2,6 +2,8 @@ import "./App.css"
 import sticky from "./assets/sticky.png";
 import connector from "./assets/connector.png";
 import mouse from "./assets/mouse.png";
+import html2canvas from "html2canvas";
+import {jsPDF} from "jspdf";
 
 import {useState, useEffect, useRef} from "react";
 
@@ -186,6 +188,9 @@ export default function App() {
   //keep track of the shape being dragged
   const [shapeDraft, setShapeDraft] = useState(null);
   const shapeDraftRef = useRef(null);
+
+  //points at the canvas div so we can turn it into a pdf
+  const canvasRef = useRef(null);
 
   //text can be small, medium, or large, this is the literal for representing each pixel size
   const sizeOptions = [
@@ -655,10 +660,50 @@ export default function App() {
       dot = hoverAnchor;
     }
 
+    async function downloadPDF() {
+      console.log("download clicked, ref:", canvasRef.current);
+      const el = canvasRef.current;
+      if (!el) {
+        console.error("canvasRef is not attached to the canvas div");
+        return;
+      }
+    
+      try {
+        const SCALE = 2;
+        const image = await html2canvas(el, {
+          scale: SCALE,
+          backgroundColor: "#ffffff",
+          onclone: (doc) => {
+            const style = doc.createElement("style");
+            style.textContent = `
+              .handle, .bold-button, .size-button, .size-menu,
+              .connect-dot, .line-selected { display: none !important; }
+              .text-wrap.selected { outline: none !important; }
+            `;
+            doc.head.appendChild(style);
+          }
+        });
+        console.log("captured", image.width, image.height);
+    
+        const w = image.width / SCALE;
+        const h = image.height / SCALE;
+        const pdf = new jsPDF({
+          orientation: w >= h ? "landscape" : "portrait",
+          unit: "px",
+          format: [w, h],
+          hotfixes: ["px_scaling"]
+        });
+        pdf.addImage(image.toDataURL("image/png"), "PNG", 0, 0, w, h);
+        pdf.save("final-project.pdf");
+      } catch (error) {
+        console.error("PDF export failed:", error);
+      }
+    }
+
   return (
     <div>
       {/*Drawing the canvas for the textbox and stickies*/}
-      <div className = {`canvas ${activeTool === "tool-text" ? "text-mode" : ""} 
+      <div ref = {canvasRef} className = {`canvas ${activeTool === "tool-text" ? "text-mode" : ""} 
       ${activeTool === "connector-icon" ? "line-mode" : ""} 
       ${activeTool === "flowchart-shape" && shapeType ? "shape-mode" : ""}`}
       //handles placing a fowchart shapes after dragging
@@ -1062,6 +1107,18 @@ export default function App() {
           )}
         </div>
 
+        {/*drawing the divider between the connector tool and download*/}
+        <div className = 'divider'></div>
+
+        {/*drawing the download pdf button*/}
+        <button className = "tool" onClick = {downloadPDF} title = "Download as PDF" aria-label = "Download as PDF">
+          <svg width = "44" height = "44" viewBox = "0 0 44 44" fill = "none"
+            stroke = "#333333" strokeWidth = "2.5" strokeLinecap = "round" strokeLinejoin = "round">
+            <path d = "M22 8 V28" />
+            <path d = "M13 20 L22 29 L31 20" />
+            <path d = "M10 35 H34" />
+          </svg>
+        </button>
       </div>
 
       {/*Draw picked color square under cursor */}
