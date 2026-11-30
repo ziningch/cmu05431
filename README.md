@@ -16,3 +16,5 @@ The sticky-note tool contains a popup for selecting which color the sticky note 
 The flowchart shape tool can be dragged to set initial size, it has the same function as textbox otherwise. Different shapes have different meanings in the flowchart syntax (diamond for decision, rectangle for process, etc.).
 
 The connector tool allows user to choose between straight line/straight arrow/curved arrow/elbow arrow. The endpoint of a connector can snap to the edge of a box, the connector itself can snap to be horizontal or vertical.
+
+The save button converts the canvas into a pdf so user can save their progress.

@@ -660,45 +660,47 @@ export default function App() {
       dot = hoverAnchor;
     }
 
-    async function downloadPDF() {
-      console.log("download clicked, ref:", canvasRef.current);
-      const el = canvasRef.current;
-      if (!el) {
-        console.error("canvasRef is not attached to the canvas div");
-        return;
-      }
-    
-      try {
-        const SCALE = 2;
-        const image = await html2canvas(el, {
-          scale: SCALE,
-          backgroundColor: "#ffffff",
-          onclone: (doc) => {
-            const style = doc.createElement("style");
-            style.textContent = `
-              .handle, .bold-button, .size-button, .size-menu,
-              .connect-dot, .line-selected { display: none !important; }
-              .text-wrap.selected { outline: none !important; }
-            `;
-            doc.head.appendChild(style);
-          }
-        });
-        console.log("captured", image.width, image.height);
-    
-        const w = image.width / SCALE;
-        const h = image.height / SCALE;
-        const pdf = new jsPDF({
-          orientation: w >= h ? "landscape" : "portrait",
-          unit: "px",
-          format: [w, h],
-          hotfixes: ["px_scaling"]
-        });
-        pdf.addImage(image.toDataURL("image/png"), "PNG", 0, 0, w, h);
-        pdf.save("final-project.pdf");
-      } catch (error) {
-        console.error("PDF export failed:", error);
-      }
+  //function to convert canvas to PDF
+  async function downloadPDF() {
+    console.log("download clicked, ref:", canvasRef.current);
+    const el = canvasRef.current;
+    if (!el) {
+      console.error("canvasRef is not attached to the canvas div");
+      return;
     }
+    
+    try {
+      const SCALE = 2;
+      const image = await html2canvas(el, {
+        scale: SCALE,
+        backgroundColor: "#ffffff",
+        //only convert effective content and no edit UI
+        onclone: (doc) => {
+          const style = doc.createElement("style");
+          style.textContent = `
+            .handle, .bold-button, .size-button, .size-menu,
+            .connect-dot, .line-selected { display: none !important; }
+            .text-wrap.selected { outline: none !important; }
+          `;
+          doc.head.appendChild(style);
+        }
+      });
+      console.log("captured", image.width, image.height);
+    
+      const w = image.width / SCALE;
+      const h = image.height / SCALE;
+      const pdf = new jsPDF({
+        orientation: w >= h ? "landscape" : "portrait",
+        unit: "px",
+        format: [w, h],
+        hotfixes: ["px_scaling"]
+      });
+      pdf.addImage(image.toDataURL("image/png"), "PNG", 0, 0, w, h);
+      pdf.save("final-project.pdf");
+    } catch (error) {
+      console.error("PDF export failed:", error);
+    }
+  }
 
   return (
     <div>
